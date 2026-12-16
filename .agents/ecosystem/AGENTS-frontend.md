@@ -47,6 +47,23 @@ These rules are decided. Every one has been corrected by hand more than once:
 9. **Selects render labels through a shared wrapper, never a raw
    `<SelectValue>`.** Both libraries paint the wrong thing without one, and only
    on first paint. Same section.
+10. **Dark is the DEFAULT, not the only theme — every surface renders in both.**
+   A theme file puts the LIGHT values in `:root` and the dark ones in a `.dark`
+   block, both defining `--background`, `--foreground` and `--card`; an HTML
+   entry ships `class="dark"` only where something toggles the `dark` class on
+   `documentElement` at runtime, so it paints dark before the first frame
+   without pinning itself there. Measured on colby-chrome-ext before PR #13:
+   eleven entries pinned to `class="dark"`, the dark values sitting in `:root`,
+   and a trailing `.dark` block holding nine overrides — there was no light
+   theme to switch to, and nothing said so.
+11. **No font size below 12px (`text-xs`) in code we own.** Not
+   `text-[11px]`, not `text-[0.6875rem]`, not a CSS `font-size` under the floor.
+   212 arbitrary sizes were converted by hand across four PRs on three Chrome
+   extensions. This is a HOUSE rule, not ReUI's — ReUI's own `kit/badge.tsx`
+   ships `text-[0.6rem]` for `size="xs"` — so registry-installed source is
+   exempt, because `shadcn add` reverts an edit to it. The hand-edited
+   single-file primitives sitting flat in `components/ui/` and
+   `components/reui/` are **ours** and are checked.
 
 **`scripts/ui-guard.mjs` enforces the checkable subset — once a repo wires it
 into `pnpm run build`.** Measured 2026-10-04: not one repo under
@@ -60,7 +77,8 @@ violations switches the failing rules off in `.ui-guard.json` with a
 It is a deterministic scan, not a review: `no-table`, `no-pie-chart`,
 `no-vertical-bar`, `no-raw-color`, `no-custom-palette` (a tinted `--primary` /
 `--ring` in the theme CSS — where the teal actually lived), `dark-default`,
-`app-shell`, `base-ui-style`, `no-radix`, `select-wrapper`. `pull-agents` ships it to every
+`app-shell`, `base-ui-style`, `no-radix`, `select-wrapper`, `light-theme`,
+`font-size-floor`. `pull-agents` ships it to every
 frontend repo with the briefings. A genuine exception is suppressed on that one
 line, with a reason that a reviewer can disagree with:
 
@@ -78,6 +96,217 @@ decision. An opt-out nobody can attribute is the rule being deleted:
 ```
 
 Rules 6 and 7 are not checkable by a regex; they are yours to hold.
+
+**The guard now says what it read, because a clean verdict about an unread tree is
+the same defect as a rule that cannot fail.** Every run prints its resolved scan
+roots and each one's file count — `scanned src/ (654) · no .ui-guard.json, roots
+defaulted to src, web` — and two cases that used to pass in silence now exit **2**,
+the usage-error code, alongside scanning nothing:
+
+- a root **written down** in `include` that is not on disk. A defaulted root is not
+  one: the default `["src", "web"]` is a union of the two layouts in this fleet, and
+  no repo has both.
+- a subtree that **declares itself a frontend** (its own `components.json`) and sits
+  outside every scan root. Measured on cloudflare-api-mcp: `chrome-extension/` carries
+  one, so a root run reported 23 violations in 70 files with zero of them under that
+  path, while a run rooted at the subtree reported 8 in 19. Two disjoint trees, two
+  plausible verdicts, and nothing in either output saying half the repo went unread.
+  `"unscanned": ["chrome-extension"]` acknowledges one deliberately — a declaration
+  with a name on it, which is the only kind of skip allowed, never an off-switch.
+
+A file count alone could not close this: `70 files` reads as short only to someone who
+already knows the repo's real count. **A guard against the empty case is not a guard
+against the partial one.**
+
+`components.json` is the right trigger for exit 2 and an incomplete detector. Measured
+across this machine, 68 directories hold 3+ `.tsx` under `src/components`, sit outside
+every scan root, and carry no `components.json` — one of them the same hole with the
+declaration absent (`sgd-hbd-advisor`'s `frontend/`, 53 components, whose repo ROOT holds
+the `components.json`), the rest component libraries that have none by design. So a
+tsx-dense directory outside the roots is **printed and never fatal**: precision earns the
+right to fail a build, a heuristic earns the right to be seen. The search depth is printed
+with it and raisable with `uiTreeDepth`, since an unstated limit is this rule used against
+itself — depth 3 reaches 398 of the 403 in-repo `components.json` files here.
+
+
+**`light-theme` and `font-size-floor` do not share the other rules' exemption set,
+and that is deliberate.** `components/ui/` and `components/reui/` hold both kinds of
+file side by side: the single-file primitives flat in them are hand-edited and shared
+verbatim across three extensions, while the multi-file blocks `shadcn add` writes into
+their SUBdirectories (`reui/kit/`, `reui/data-grid/`, …) are not ours. A flat file can
+still be theirs — `ui/questionnaire.tsx` imports `@shadcn/react/questionnaire` — so the
+third test is the registry import in the file rather than its path. Anything else that
+breaks the floor is flagged, and `ui-guard-allow font-size-floor: <why>` on the line is
+the answer when it is genuinely one of theirs.
+
+**Client-side navigation is an architecture decision, not a look-and-feel rule** —
+before adding `<ClientRouter />`, read "Client-side navigation replaces the `<body>`
+ELEMENT" below. The default swap destroys an iframe, a WebGL canvas or live media.
+
+---
+
+# Build a screen in this order — plan, find, install, fit the data, show it
+
+Justin has repeated every rule in this chapter. Measured 2026-12-14 with
+`scripts/repeated-feedback --days 30`: he raised hand-rolled UI in 19 of 93
+sessions (20%). Two hooks in `claude/hooks/ui_review_gate.py` enforce part of it on
+Claude Code. Other agents follow it from here.
+
+## 1. Plan before code
+
+**The app has its own icon and logo first.** `node scripts/make-favicon.mjs --check`. If it
+names a fault, fix that before this screen ("Every app ships its own icon" in `~/AGENTS.md`).
+
+Write 4 lines first, in the reply or the issue:
+
+1. Who reads this page, and the one decision it helps them make.
+2. The fields, and for each one: unique or repeated, long or short, number or text.
+3. The journey: where the reader comes from, what they do here, where they go next.
+4. The empty, loading and error states.
+
+**A new page, or a page with more than 2 regions, also gets a drawing first, in Stitch.**
+The UX researcher writes the user stories and checks past corrections (`reui` lessons in
+Colby Maestro, and `scripts/repeated-feedback`). Then the frontend designer does this
+(Justin, 2026-12-14):
+
+1. Tell Stitch what to draw, and link the Stitch project to the Maestro project. Use
+   core-guardian's `stitch_enqueue` (`generate_screen_from_text`), then
+   `POST /api/projects/{key}/ux-workshop/stitch-projects/link`. Draw desktop, tablet and
+   mobile as 3 screens, not 1 screen at 3 widths.
+2. Look at the result. Compare it with the plan, and correct it in Stitch (`edit_screens`)
+   until you would show it as your own work. Justin does not review a first draft.
+3. Make 2 or 3 variants that differ in layout:
+   `POST .../stitch-projects/{id}/screens/{screenId}/variants`.
+4. Give Justin the link that opens the project: `https://stitch.google.com/projects/{id}`
+   (`stitch_url` in every Maestro answer). Say in 1 line each what the variants change.
+   Never send him a file, a screenshot or a path in place of that link.
+5. Record his pick with `.../screens/{screenId}/pick`, so `/design` shows it.
+
+Stitch is a sketch on a napkin: take the flow from it, never its HTML, colours or
+components. A small change to an existing page skips the drawing, never the plan.
+
+## 2. Find a screen that already solves this journey
+
+Search by journey ("triage a queue", "compare plans"), not by component. Start with
+whole screens, and stop at the first real match:
+
+| Order | Library | Use it for | How |
+|---|---|---|---|
+| 1 | **devl** | whole screens and app flows. Free, and built on Base UI like ours | `suggest_for`, then `get_item` |
+| 2 | **Shoogle** | everything else: it searches all community shadcn registries | `search_registry_items` |
+| 3 | **beste** | a different layout idea. Pro licence held | `search_blocks`, `get_block_source` |
+| 4 | **ReUI** | always, for what you install | `compose_page`, `search` with `surface: "frame"` |
+
+**1 to 3 are references. ReUI is what ships.** Study the layout and the interaction,
+then rebuild it from ReUI blocks with our tokens. A paid block you cannot install is
+still worth a look: study its preview and build the idea in ReUI. Never mix in a
+second library's colours, radius or fonts. **Start from 1 whole screen and swap parts into
+it.** Assembling a page from 4 half-blocks is the last choice, for when nothing matched.
+Name the screen you started from in the PR.
+
+## 3. MCP servers: remote HTTPS only
+
+| Server | URL |
+|---|---|
+| `reui` | `https://mcp.reui.io` (Pro licence in the `Authorization` header) |
+| `devl` | `https://devl.dev/mcp` |
+| `shoogle` | `https://mcp.shoogle.dev/mcp` |
+| `beste-ui` | `https://beste.dev/api/mcp` (licence in the user-level config, never in a repo) |
+
+Add them with the `http` transport. Never run a UI library's MCP through `npx`,
+`node`, `mcp-remote` or a local port. Never add `reui` or `beste-ui` again at project
+level: that entry has no licence, hides the licensed one, and Pro blocks vanish.
+
+## 4. The data grid
+
+**Install a Pro block that already has what was asked for.** Grouping, advanced
+filters, sorting, pinning and column display all ship in the ReUI Data Grid blocks. If
+you are writing a filter popover or a group header yourself, stop and install.
+
+- **Groups collapse and expand**, show a count, and a long group scrolls inside itself.
+- **The grid fills the width of the page**, on a phone and on a 2,560 px screen. No
+  `max-w-*`, no `mx-auto`, no fixed pixel width on the page or the grid.
+- **Columns use all of that width.** The column that names the row (the title) takes
+  the free space and wraps or shows at least 40 characters. Short fields take only what
+  they need. Columns squeezed on the left beside an empty right half is a bug.
+- **A column with the same value in every row ships hidden**, in the column display
+  menu. Owner is the usual one: Justin is the only user. Keep the column, hide it.
+- Text and its header align left. Numbers and their header align right. Nothing is
+  centred except an icon-only column.
+
+## 5. Page layout
+
+- The page is the surface. Do not put a whole page inside a card, and do not centre a
+  tool page. Only long reading text gets a maximum width.
+- Titles, descriptions and form fields start at the left. Page actions sit at the right
+  end of the header row. A button is never centred in a header.
+- Use the extra room on a wide screen: more columns, a detail pane, a second chart.
+
+### Every page is 3 files: desktop, tablet, mobile
+
+**Strict, unless Justin says otherwise for that page** (2026-12-14). 9 pages are 27 layout
+files: `<Name>.desktop.tsx`, `<Name>.tablet.tsx`, `<Name>.mobile.tsx`. A desktop page with
+breakpoints or an `isMobile` flag does not count. Data hooks and small parts are shared;
+the layout is not.
+
+| File | Built for |
+|---|---|
+| desktop | a laptop to a 32.5-inch monitor: 1,280 to 3,840 px. Dense, several regions at once |
+| tablet | mostly the **Tesla browser**, which is slow and crashes. Little JavaScript, 1 large image at a time, short lists, no animation, big buttons. Wide and upright |
+| mobile | a thumb. 1 task per screen, upright and on its side |
+
+Each file also responds inside its own class. **The URL is the same on every device**: the
+server picks the file from the user agent, and the other 2 send nothing. Copy
+`src/shared/device.ts`, `middleware.ts` and `DeviceSurface.astro` from
+`jmbish04/core-template-cf-reui`; its `pages/design/index.astro` is the worked example.
+Splitting an existing page happens when you change that page, not as 1 large rewrite.
+
+## 6. Numbers and stat cards
+
+- **Compact by default: `29.2B`, `1.4M`, `$3.2K`.** The exact value goes in a tooltip.
+  `Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })`.
+  When the exact number is the point, it has commas.
+- **A stat card shows a number that can be good or bad, with a comparison**: the change
+  against last period, a target, or a trend line. No comparison means it is not a stat.
+- A page does not need a stat row. Leave it out when the plan has no question that 3 to
+  5 numbers answer.
+- **Live values use [`liveline`](https://benji.org/liveline)**: a canvas line chart
+  that takes `{ time, value }` points, fed from a Durable Object over a WebSocket. Give
+  its parent a height. For data that does not change while you watch, use ReUI charts.
+
+## 7. Show it with Agentation. The notes come to you
+
+**Every new page and every visible change is put in front of Justin for review, in the
+same turn.** He clicks on the page and writes. **He never copies or pastes a note**: the
+toolbar sends it to Colby Maestro, and you read it there (Justin, 2026-12-14).
+
+Set it up once per repo: `pnpm add -D agentation`, then copy from
+`jmbish04/core-template-cf-reui`: `components/ReviewToolbar.tsx`, `shared/design-proxy.ts`,
+`scripts/design-dev.ts`, `scripts/selfcheck-design-proxy.mjs`, and the line in
+`BaseLayout.astro`. The toolbar loads in dev only. The key stays on the server.
+
+1. Check the page yourself first, on all 3 clients, dark and light.
+2. Open it in the browser pane and give Justin the link.
+3. Start this in the background. It ends when he writes a note, and that wakes you:
+
+```bash
+K=$(tokens show WORKER_API_KEY --value-only); U=https://maestro.hacolby.app/api/design/PROJECT_KEY/notes
+until curl -fsS --max-time 40 -H "Authorization: Bearer $K" "$U?status=pending&wait=25" -o notes.json \
+  && grep -q '"note_id"' notes.json; do echo "no note yet"; sleep 2; done; cat notes.json
+```
+
+4. `PATCH .../notes/{note_id}` to `acknowledged`, so he sees that you have it. Fix it. Look
+   at the result. Start the wait again, in case he writes more.
+5. **Write the change log** with the notes it answers, then set each note to `resolved` with
+   what you did: `POST .../pages/{slug}/changes` with `kind`, `summary`, `pr_key`,
+   `issue_id` and `note_ids`. A note he made before is a lesson too: file it.
+
+The stop hook refuses to end a UI turn while a note is still pending.
+
+**Agentation is the only review tool. Never install Vignette**: Justin removed it on
+2026-12-14. Never run `agentation-mcp`: Maestro is the server. Tripwire is not a UI check
+either: it vets pull requests by author and file count. `scripts/ui-guard.mjs` is what
+keeps screens consistent.
 
 ---
 
@@ -251,6 +480,78 @@ Stack, locked:
 
 ---
 
+# Client-side navigation replaces the `<body>` ELEMENT — list what must survive it first
+
+**Astro's `<ClientRouter />` turns a nav into a client-side swap, and its default
+swap calls `oldBody.replaceWith(newBody)`.** Reparenting an iframe reloads its
+document. A WebGL canvas loses its context. Live `<video>` or `<audio>` loses its
+state. So a page element that **is** doing the work — not merely showing it — is
+destroyed by the navigation that was meant to preserve the page.
+
+**The rule.** Before you add `<ClientRouter />`, list what in the page must keep its
+NODE IDENTITY across a navigation: an iframe, live `<video>`/`<audio>`, a WebGL
+canvas, anything holding a device, a socket or a media session. An empty list means
+the default swap is fine. If anything is on it, keep `document.body` and swap its
+children. Do not reach for `transition:persist`, and never claim it covers this
+without naming the browser you measured.
+
+**`transition:persist` is NOT the fix, and this is the half an agent gets wrong.**
+Read on 2026-11-01 in `node_modules/astro/dist/transitions/swap-functions.js`, astro
+7.3.8: `swapBodyElement` lifts every persisted element to `<html>` before the body
+swap. It uses `moveBefore()` where available — Chrome 133+ — and falls back to
+`docEl.appendChild(el)` everywhere else. `appendChild` is a move, so the iframe
+reloads on Safari and Firefox. Astro's own comment in that function names the
+detachment, for the canvas case. Read the file again before you repeat any of this,
+and write down the version you read.
+
+## Where it was hit
+
+core-spotify, PR jmbish04/core-spotify#32, merged as 50fed19. The console plays music
+in the tab: the Spotify Web Playback SDK makes the tab a Connect device by appending
+a 0x0 iframe to `document.body`. `setupPlayerEnv(window)` hardcodes that parent, and
+no SDK option moves it. The bug report was "start a playlist from the mixes page,
+click another page, the music stops". Every full page load destroyed the iframe, so
+the device disappeared and Spotify stopped the track.
+
+## The fix that works on every browser
+
+Keep `document.body` as the SAME NODE and replace only its children and attributes,
+so the element never moves. Everything outside the body stays Astro's own
+`swapFunctions` — `deselectScripts`, `swapRootAttributes`, `swapHeadElements`,
+`saveFocus` — wired in an `astro:before-swap` handler that sets `event.swap`.
+
+**Read `src/frontend/lib/nav-swap.ts` in core-spotify rather than reinventing it.**
+It is 90 lines, 50 of them code. The predicate for which child survives sits in
+`src/shared/nav-swap.ts`, so a test can pin it without a DOM.
+
+Two details that cost time:
+
+1. **`swapRootAttributes` copies the incoming root attributes wholesale, and the
+   server HTML always ships `class="dark"`.** A light-theme choice is therefore
+   undone on every navigation, unless the swap re-reads the stored choice
+   afterwards. That is the same read as the inline theme script in the layout.
+2. **`body.append(...nodeList)` does not typecheck (TS2556).** Move the children
+   through a `DocumentFragment` instead. It is also one insertion rather than one
+   per child, which is what `replaceWith` was.
+
+**The template does not ship this, deliberately.** `jmbish04/core-template-cf-reui`
+renders no `<ClientRouter />` and holds nothing that needs node identity — grepped
+2026-11-01. A repo adds the swap when its own list above is not empty.
+
+## How to prove it in a repo
+
+"It navigated and it looked fine" is not evidence. Measure both directions, the way
+core-spotify did, against the built Worker in a browser:
+
+1. Hold a reference to the element, and attach a `load` listener to it.
+2. Navigate, then assert ZERO load events and that `document.body` is the identical node.
+3. Plant a body-replacing swap, navigate again, and confirm the element leaves the document.
+
+Step 3 is the control, and it is not optional. Without it the test stays green when
+the swap is deleted — see "a test that cannot fail is not a test" in `~/AGENTS.md`.
+
+---
+
 # ReUI is the default design system — and it is non-negotiable
 
 **The style is ALWAYS the default ReUI theme with dark enabled. Never deviate
@@ -311,11 +612,13 @@ that maps them onto this stack, so read that block before the upstream text.
 |---|---|---|
 | `react-best-practices` | how island code is written: no request waterfalls, small bundles (import by path, `client:visible`/`client:idle` before `client:load`), no wasted re-renders | components, layout, theme — and its Next.js/RSC rules, which are translated to Astro + Worker in its overrides |
 | `mobile-design` | the phone surface's reasoning: thumb zone, 44pt / 48dp targets, loading / error-with-retry / offline on every screen; and the whole job for a native RN / Flutter / SwiftUI app | palette, type and shell on web — ReUI tokens win; and its "ask the platform first" step, which does not apply to web work |
+| `kill-ai-slop` | the machine-default look and copy: indigo→violet gradients, glows, emoji, decorative pills, "not just X — it's Y". 35 tells, a read-only scanner (`node scripts/scan.mjs <root>`), triage, then fix | ReUI components and blocks (always `--exclude=.claude/,components/ui,components/reui,components/blocks`), status `Badge`s, the dark theme and the theme's fonts — its overrides say which tells yield |
+| `trueline` | proof: a slop score from 0 to 100 of the rendered page, before and after a fix, per client | the design itself — a signal that ReUI causes is waived, never "fixed"; its output stays out of the repo |
 
 The order on any UI change: Better Design (what and why) → ReUI (which blocks) →
 `react-best-practices` (the island code) → `mobile-design` + `mobile-native` (the
 phone) → review (`review-animations`, `better-interface`,
-`design:accessibility-review`) → `scripts/ui-guard.mjs`.
+`design:accessibility-review`, `kill-ai-slop`) → `scripts/ui-guard.mjs`.
 
 **The app shell is a ReUI block — which one is a decision you make per app.**
 There is no default shell, and there never should be: pick the shell that fits
@@ -381,13 +684,16 @@ session.
 1. Create it from `jmbish04/core-template-cf-reui` — stack, `components.json`,
    both registries, the theme, the shell layout, and `scripts/ui-guard.mjs` already
    wired into the build. Colby Maestro provisions the rest.
-2. Compile the design system's tokens into the project's `tokens.css` / theme
+2. **Give it its own icon and logo, before anything else.** Read what the app does, then
+   `node scripts/make-favicon.mjs --search "…"` and `--icon <lucide-name>`. The template's
+   own mark is in `public/`, so the build refuses until this is done. Never ask first.
+3. Compile the design system's tokens into the project's `tokens.css` / theme
    layer **before installing any component**. Installing first means retokening
    every file by hand afterwards.
-3. Drop the design system's `AGENTS.md` at the repo root (its "Agent instructions"
+4. Drop the design system's `AGENTS.md` at the repo root (its "Agent instructions"
    section is the template) and fill in the project-specific lines.
-4. Pick the app shell from the block catalogue; strip what the app has no use for.
-5. Wire `/docs`, `/openapi.json`, `/scalar`, `/swagger` into the nav — these are
+5. Pick the app shell from the block catalogue; strip what the app has no use for.
+6. Wire `/docs`, `/openapi.json`, `/scalar`, `/swagger` into the nav — these are
    already in "What every app ships"; the shell contract is what enforces them.
    `/docs` is a Nimbus site (`pnpm exec nimbus-docs init`, `base: "/docs"`).
 
@@ -435,7 +741,7 @@ block or component that replaces what is there, from the design system's catalog
 **Record it on colby-maestro** — the plan lives there, not in a chat transcript.
 Use the session's `mcp__colby-maestro__*` tools (pre-approved; no need to ask):
 the repo slug as `project_key`, an epic as a parent task, each retrofit item as a
-child, `task_type` and `priority` on every one, tagged `reui,retrofit`. The audit
+child, `task_type`, `priority`, `severity` and `estimate` on every one, tagged `reui,retrofit`. The audit
 findings go in the epic's worklog so the evidence travels with the plan. If the
 MCP is not in this session, fall back to the Worker's REST API — both shapes are
 in `~/AGENTS-maestro.md`. Then tell Justin what you filed, and stop: the retrofit
@@ -643,7 +949,8 @@ Counts and contents drift — re-read the pages, never trust a number written he
 
 ## The per-page workflow
 
-For **each page the app needs**, in order:
+For **each page the app needs**, after "Build a screen in this order" gave you a starting
+screen, or none matched, in order:
 
 1. **Start at the page-shaped block.** A dashboard page starts at the dashboard
    blocks — they are near-complete pages in themselves, with metrics, charts and
@@ -681,6 +988,132 @@ block's stock example breaks them — and `ui-guard` will say so.
 
 When a block's stock chart violates one of these, that is expected — retrofit it.
 That is what the charts page is for.
+
+## Mermaid renders through Pele, not mermaid.js
+
+**Every diagram on every frontend goes through [Pele](https://pele.run/)
+(`npm install pele`, MIT, zero dependencies).** Keep authoring in Mermaid syntax;
+change what turns that syntax into SVG. `mermaid.js` is not to be added to a new
+frontend, and the two repos still carrying it are to be migrated.
+
+```ts
+import { render } from "pele";
+const { svg } = render(source, { maxWidth: 720 });
+```
+
+`render()` is **synchronous**, so a diagram can be drawn at build time and the page
+ships SVG with no client JavaScript at all. That is the point, and it is what
+neither repo can do today.
+
+### Why, with the numbers behind it
+
+|  | Pele | mermaid.js |
+|---|---|---|
+| Bundle, gzip | 267 kB | 1.6 MB |
+| Render time | 0.05–0.3 ms | 6–82 ms |
+| Direct dependencies | 0 | 23 |
+| Narrow screens | adapts the layout | scales the diagram down |
+| Theming | CSS variables, no re-render | `themeVariables` config, re-render |
+
+Measured on this machine 2026-11-20, against `colby-maestro.hacolby.workers.dev`:
+a docs page's diagram took **6 seconds** to appear from a cold load, and its own
+source comment names the cause — a static `import mermaid` pulled mermaid plus
+elk (~1.5 MB), cytoscape, katex and dagre into the entry chunk, **~2.8 MB of
+JavaScript parsed before the page became interactive**. `core-guardian` carries
+the same library behind a `client:visible` island.
+
+So the report that "the charts never render" is half right, and the half that is
+wrong matters: they do render, late. A reader who scrolls past in under six
+seconds sees nothing, and a reader whose network is slower sees the raw
+`flowchart TB …` source until the library lands.
+
+### What this does NOT fix
+
+**Reading the diagram source back out of the DOM is still broken, and Pele does
+not change that.** A ```` ```mermaid ```` fence goes to Shiki, which emits one
+`<span>` per line with no newline characters, so `el.textContent` returns the
+whole graph on one line and no parser can read it. Pele's own CDN snippet reads
+`el.textContent`, so it inherits the same defect.
+
+Two consequences, both load-bearing:
+
+1. Where a repo renders in the browser, **keep the `<pre class="mermaid">`
+   convention** that bypasses Shiki. It is not a drop-in swap. `mermaid.run()`
+   takes a node list and reads each diagram's source from the DOM; `mount()` is
+   a named import taking `(element, source, options)`, so the page has to hand
+   it the source. Pass it from wherever the page already holds it — the markdown
+   string, a `data-` attribute, a JSON island — and never from `el.textContent`,
+   for the reason above:
+
+   ```ts
+   import { mount } from "pele";
+   for (const el of document.querySelectorAll<HTMLElement>("pre.mermaid")) {
+     mount(el, el.dataset.source!, { maxWidth: el.clientWidth });
+   }
+   ```
+2. Better: render at **build time** from the markdown source string, through a
+   rehype plugin or the page's own frontmatter, and the fence works, the
+   workaround goes away, and the page ships no diagram JavaScript.
+
+### Theming
+
+Pele takes CSS variables, so the hand-tuned `themeVariables` object each repo
+currently carries is deleted, not ported. Set the seven variables from the app's
+own design tokens, and a theme toggle needs no re-render:
+
+```css
+.pele {
+  --pele-bg: var(--background);
+  --pele-fg: var(--foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: var(--border);
+  --pele-surface: var(--card);
+  --pele-surface-alt: var(--muted);
+  --pele-border: var(--border);
+}
+```
+
+### Options worth knowing before you guess one
+
+- `idPrefix` — declared in `RenderOptions` and **inert in 1.13.0**. Measured
+  across the 33 diagram types that ship: 25 render, 1 of those (sankey) honours
+  it, and the other 24 emit a byte-identical SVG with it and without it. The
+  hazard it reads like a fix for is real — 23 of those 25 emit ids that collide
+  between two renders (`id="A"`, `id="L_A_B_0"`) — so give each diagram its own
+  root element and scope any CSS and script to that root. Do not pass this and
+  assume two diagrams on one page are safe.
+- `maxWidth` — pass the container's width; Pele wraps labels and re-spaces rather
+  than shrinking the text. This replaces `flowchart: { useMaxWidth: false }` plus a
+  horizontal scroll container.
+- `autoDirection` (on by default, `directionBreakpoint` 640 px) — a supported
+  diagram turns vertical on a phone instead of becoming unreadable.
+- `responsive: false` — a fixed pixel size when you want one.
+- Entry points: `pele` is everything; `pele/core` + `register()` ships only the
+  diagram types a repo actually uses; `pele/lazy` gives `renderAsync()`.
+
+Pin the exact version (`npm info pele version`), never a range: a renderer that
+changes under a docs page changes every diagram on it at once.
+
+### Errors
+
+`render()` throws `PeleError`, and **the message contains the diagram source**.
+Write it with `textContent`, never `innerHTML`:
+
+```ts
+import { render, PeleError } from "pele";
+
+try {
+  container.innerHTML = render(source).svg;
+} catch (error) {
+  if (!(error instanceof PeleError)) throw error;
+  container.textContent = error.message;
+}
+```
+
+For a diagram whose source did not come from this repo, read
+<https://pele.run/security> first: `linkSchemes`, `imageSchemes`, `links`,
+`images` and `icons` are the knobs, and the defaults already refuse a
+`javascript:` href.
 
 ## The obvious surfaces, as a starting point
 
@@ -720,15 +1153,20 @@ That makes it **two proposals at the end of such a session**, not one:
 Both go to colby-maestro (the control plane; full rules in
 `~/AGENTS-maestro.md`):
 
-```bash
-colby-maestro propose --kind agents-md \
-  --title "ReUI: ops workbench wants a three-region resizable shell, not a mini rail" \
-  --detail "The mini-rail shell buried the queue; the resizable three-region shell put queue, detail and log side by side. Hit on core-tail."
+```js
+async () => codemode.request({ method: "POST", path: "/api/issues", body: {
+  project_key: "colby-ecosystem", repo_path: "/Users/126colby/.colby-ecosystem",
+  title: "PROPOSAL: ReUI ops workbench wants a three-region resizable shell, not a mini rail",
+  description: "The mini-rail shell buried the queue; the resizable three-region shell put queue, detail and log side by side. Hit on core-tail.",
+  status: "backlog", priority: "p2", severity: "s3", task_type: "chore",   // rate both yourself
+  tags: ["proposal", "agents-md", "reui"],
+  plan_id: "95b7c398ea52", section_ids: ["6268f2184107"],
+  estimate: { total_tokens: N, confidence: "medium" },   // N: your own figure, a whole number > 0
+}})
 ```
 
-`--kind agents-md` files it for review under the `colby-ecosystem` project; tag
-the frontend ones **`reui`** so they can be found as a set. When filing over MCP's `execute`,
-include `tags: ["proposal", "agents-md", "reui"]` in the task body.
+It lands for review under the `colby-ecosystem` project. The **`reui`** tag is how the
+frontend ones are found as a set.
 
 The lesson names the change, why the original choice was wrong, and where it was
 hit — never "we should be careful with ReUI". A correction Justin has made twice
@@ -756,13 +1194,13 @@ Carried forward — these are still non-negotiable on every UI:
   `@hono/zod-openapi` and Zod. `/scalar` and `/swagger` render that live document.
   Never a hand-written or committed spec file.
 - **`/docs`** overview + `/docs/{page}` subpages — **built with
-  [Nimbus](https://github.com/cloudflare/nimbus), always** (see below)
+  [Nimbus](https://github.com/cloudflare/nimbus)** (see below for the one exception)
 
-### `/docs` is a Nimbus site. No exceptions. (Justin, 2026-10-21)
+### `/docs` is a Nimbus site. One exception. (Justin, 2026-10-21, narrowed 2026-12-12)
 
 Technical docs under `/docs` are built with `cloudflare/nimbus`. Do not hand-roll
-docs pages in the app's own Astro routes, and do not use Starlight, Docusaurus,
-VitePress or MkDocs.
+docs pages in the app's own Astro routes, and do not use Docusaurus, VitePress or
+MkDocs.
 
 - **New docs:** `npx @cloudflare/create-nimbus-docs@latest`. **An existing Astro
   app:** `pnpm exec nimbus-docs init` adopts it in place.
@@ -777,13 +1215,35 @@ VitePress or MkDocs.
   changes between minor releases. Read the changelog before you upgrade.
 - Nimbus ships `/llms.txt`, `/llms-full.txt` and a Markdown copy of each page by
   default. Do not remove them; agents read the docs through them.
+
+#### The one exception
+
+**A standalone reference site for a single Worker may use Starlight.** That is a
+site whose whole job is to document one service's own
+surface, with no product UI beside it — the reference pages are the app. Anything
+with a product, a dashboard or an app shell is not this, and stays on Nimbus.
+
+Justin, 2026-12-12, narrowing his own 2026-10-21 rule after
+`jmbish04/woodpecker-mcp` shipped a 7-page Starlight site on his direct
+instruction. The record, including the two options he turned down, is
+`docs/decisions/2026-11-28-starlight-vs-nimbus-for-docs.md` in that repo. The
+reason the rule moved rather than the site: a rule reading "no exceptions" with a
+live exception behind it teaches the next agent to ignore the rule, which costs
+more than the one site it would have caught.
+
+Taking the exception costs you what Nimbus gives for free, so pay it by hand:
+Starlight ships no `/llms.txt`, no `/llms-full.txt` and no Markdown copy of each
+page, and agents read the docs through those.
+
 - **Settings** (`/settings`) — persisted to D1 or SQLite, never localStorage
 - **Tags** (`/settings/tags`) — a real `tags` + `tag_mappings` vocabulary, never a
   comma-separated column: it cannot be indexed, coloured, or deduped
 - **Favicon + logo that depict the project** — `node scripts/make-favicon.mjs
-  --search "…"` then `--icon <lucide-name>`; never initials. Full rule in
-  `~/AGENTS-cloudflare-workers.md`
-- **A layout that works at 375px** — responsive is a requirement
+  --search "…"` then `--icon <lucide-name>`; never initials. The first step in every
+  app, and the build and a hook check it. Full rule in `~/AGENTS.md`
+- **`/design`** and `/design.md` — every page on 3 devices, with its goal, journey and
+  change log. See "Every app has a design portal" below
+- **3 layouts per page** — desktop, tablet and mobile, each its own file
 
 **Selects show labels, never ids** — use `select-field.tsx`; `<SelectValue />`
 takes no children; every select gets a placeholder.
@@ -792,6 +1252,56 @@ Consult the **impeccable** skill before building anything visual, preloaded with
 what is already decided (shell, surface, theme, pages above). Full detail:
 the template's own `README.md` / `AGENTS.md` and
 `~/.colby-ecosystem/reference/frontends.md`.
+
+---
+
+# Every app has a design portal at `/design`
+
+**New standard, not optional** (Justin, 2026-12-14). `/design` is linked at the bottom of
+the app beside `openapi.json` and Scalar. It answers: what does each page look like on each
+device, what is it for, and how did it get here?
+
+| URL | Shows |
+|---|---|
+| `/design` | the libraries in use, and every page with its desktop, tablet and mobile screenshot side by side |
+| `/design/{page}` | goal, user journey, hookups (the API calls), mockups with the Stitch link, blocks used |
+| `/design/{page}/screenshots` | every capture, newest first |
+| `/design/{page}/changes` | the log: PR, issue, summary, and the Agentation notes each change answered |
+| `/design.md` | all of it as 1 file, for an agent. Like `llms.txt` |
+
+**The content is in Colby Maestro. The app holds only the shell.** Copy the shell from
+`jmbish04/core-template-cf-reui` (PR 11, 12): `components/design/`, `components/eldoraui/`, `pages/design/`,
+`api/routes/design.ts` and the files named in "Show it with Agentation". Never write a page
+goal or a change log into the app's repo.
+
+## What you publish, and when
+
+All under `https://maestro.hacolby.app/api/design/{project_key}`, with the usual bearer.
+
+| When | Call |
+|---|---|
+| An app gets its portal, or a library comes or goes | `PUT /libraries` with the whole list: `{"libraries": [{"name", "role", "url"}]}` |
+| A page is planned or its plan changes | `PUT /pages/{slug}`: `route_path`, `title`, `goal_md`, `journey`, `hookups`, `blocks`, `layouts`, `journey_issue_id` |
+| A page is built or changed | `POST /pages/{slug}/screenshots` (multipart `desktop`, `tablet`, `mobile`, `issue_id`, `git_sha`). Maestro puts them on Cloudflare Images. `pnpm design:shots <slug> <url> <issue>` takes and sends all 3 |
+| The PR is open | `POST /pages/{slug}/changes` with `pr_key`, `issue_id`, `note_ids`. A second post for the same PR updates that row |
+
+Never use `chrome --screenshot` on a page with the review toolbar: the toolbar keeps a stream
+open, and the command hangs. Copy `scripts/design-shots.mjs` from the template. It also saves
+the phone held sideways. **Look at all 4 pictures before you send them.**
+
+**Each page has a user journey issue in Maestro**, and `journey_issue_id` names it. A UI
+change is registered as an issue before the PR, like any other work.
+
+`missing` in the answer names what a page still lacks. Work on a page ends when its
+`missing` list is empty, or when you say which item is left and why.
+
+## An app without `/design`
+
+**Add it without asking.** When you work in an app that has a frontend and no `/design`,
+start a subagent that adds the shell in its own branch and PR and backfills every page:
+goal, journey, hookups and 3 screenshots, read from the running app. Your own task
+continues beside it. With no subagent, file a Maestro issue for the PMO, named
+"Add the /design portal to <app>". Check for an open one first.
 
 ---
 
